@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Performance check - Musician Forge Web Edition</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/forge.css">
+</head>
+<body class="help-page">
+<main id="main">
+  <p><a href="index.html" id="back-link">Back to Musician Forge Web Edition</a></p>
+  <h1 id="stress-title">Performance check</h1>
+  <p>This page finds out whether this computer and browser can play the largest song Musician Forge Web Edition allows. It plays a test song of 24 tracks for 4 minutes: a drummer, a bass player and 22 instruments that all play all the time, each track with 6 effects. It is not music to enjoy, so turn the volume down first.</p>
+  <p>Keep this tab in front while it plays, and close the workstation if it is open in another tab. Every 30 seconds the page says how busy the sound engine is and whether the sound has dropped out. Nothing is sent anywhere: at the end you can copy the result and send it yourself.</p>
+  <p id="stress-version"></p>
+  <button type="button" id="stress-start" class="primary">Start the check</button>
+  <button type="button" id="stress-stop" hidden>Stop the check</button>
+  <p id="stress-now"></p>
+  <section id="stress-result" aria-labelledby="stress-result-heading" hidden>
+    <h2 id="stress-result-heading" tabindex="-1">Result</h2>
+    <p id="stress-verdict"></p>
+    <ul id="stress-lines"></ul>
+    <button type="button" id="stress-copy">Copy the result</button>
+  </section>
+</main>
+<div id="live-polite" class="visually-hidden" aria-live="polite"></div>
+<div id="live-assertive" class="visually-hidden" aria-live="assertive"></div>
+<script type="module" src="js/stresspage.js"></script>
+</body>
+</html>

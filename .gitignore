@@ -1,0 +1,4 @@
+# Files Musician Forge Web Version's history should not track
+node_modules/
+*.tmp
+_sync.zip

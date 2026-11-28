@@ -3,12 +3,216 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Musician Forge Web Version</title>
+<meta name="color-scheme" content="light dark">
+<title>Musician Forge Web Edition</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/forge.css">
 </head>
 <body>
-<main>
-<h1>Musician Forge Web Version</h1>
-<p>Musician Forge is coming to the web. This page is a placeholder while the web version is built.</p>
+<a class="skip" href="#main">Skip to the workstation</a>
+
+<main id="main">
+
+  <!-- Screen 1: the site's main page -->
+  <section id="screen-site" class="screen">
+    <h1>Musician Forge Web Edition</h1>
+    <button type="button" id="open-workstation" class="primary">Open the workstation</button>
+    <p>Musician Forge is a free music workstation made for screen reader users first, and now for any modern web browser. Play and record notes on the computer's own keyboard, build songs with built-in session and rhythm players, and keep every project in this browser. It works in Chrome, Edge and Firefox on Windows computers, Chromebooks and Macs, with NVDA, JAWS, Narrator, ChromeVox or VoiceOver.</p>
+    <p id="early-note">This version is still in beta testing, so please report any problems. It plays and records instruments, records sound from a microphone, imports sound files and MIDI files, has rhythm players for drums, bass, keys, synth and guitar that follow the song's chord track, track effects with pitch correction, automation, and exports songs as audio and MIDI files. Hammer, the guitar player, needs the two optional guitar packs below. The Help menu's What's new lists what works today.</p>
+    <p><a href="help.html" id="link-help">Help and quick start</a></p>
+    <section id="guitar-packs" aria-labelledby="guitar-heading">
+      <h2 id="guitar-heading">Optional guitar sounds</h2>
+      <p>Hammer, the guitar player, sounds best with these two free guitar packs from FreePats. They are large, so they are optional. Hammer is available in the workstation only after both packs are added.</p>
+      <p><a id="pack-link-dist1" href="https://github.com/freepats/electric-guitar-FSBS-dist1/releases/download/2022-09-11/EGuitarFSBS-dist1-SF2-20220911.7z">Download Distorted guitar 1 (about 333 MB download, 438 MB once added)</a></p>
+      <p><a id="pack-link-dist2" href="https://github.com/freepats/electric-guitar-FSBS-dist2/releases/download/2022-09-11/EGuitarFSBS-dist2-SF2-20220911.7z">Download Distorted guitar 2 (about 127 MB download, 393 MB once added)</a></p>
+      <p><a id="pack-link-about" href="https://freepats.zenvoid.org/ElectricGuitar/distorted-electric-guitar.html">About these sounds and their license</a></p>
+      <button type="button" id="pack-add">Add a downloaded guitar pack</button>
+      <input type="file" id="pack-file" accept=".7z,.sf2" hidden>
+      <p id="pack-status"></p>
+      <div id="pack-remove" class="button-row"></div>
+      <div id="pack-failed" hidden>
+        <h3 id="pack-failed-heading" tabindex="-1">Guitar pack could not be added</h3>
+        <p id="pack-failed-text"></p>
+      </div>
+    </section>
+    <p id="windows-note">On a Windows computer, Musician Forge for Windows is recommended: it is the full version, and the web edition is more limited. If you cannot install it on your computer, the web edition is your backup.</p>
+    <p><a href="https://github.com/DevHinderman2026/Musician-Forge-DAW" id="link-windows">Download Musician Forge for Windows</a></p>
+    <p><a href="#contact" id="link-contact">Contact</a></p>
+    <p><a href="help.html?page=credits" id="link-credits">Credits</a></p>
+  </section>
+
+  <!-- Screen 4: Contact, shown without loading a new address -->
+  <section id="screen-contact" class="screen" hidden>
+    <h1 id="contact-heading" tabindex="-1">Contact</h1>
+    <div id="contact-body"></div>
+    <p id="contact-version"></p>
+    <button type="button" id="contact-back">Back to the main page</button>
+  </section>
+
+  <!-- A notice or a message that replaces the page -->
+  <section id="screen-notice" class="screen" hidden>
+    <h1 id="notice-heading" tabindex="-1"></h1>
+    <p id="notice-text"></p>
+    <p id="notice-links"></p>
+    <button type="button" id="notice-continue" class="primary" hidden>Continue</button>
+  </section>
+
+  <!-- Screen 2: the start screen -->
+  <section id="screen-start" class="screen" hidden>
+    <h1>Choose a project</h1>
+    <p id="start-intro">Musician Forge Web Edition, version <span id="start-version"></span>. Start a new project, open one of your projects, or open a project file from this computer.</p>
+    <div class="start-controls">
+      <button type="button" id="start-new" class="primary">New project</button>
+      <div id="projects-list" aria-label="Your projects, last opened first (Enter opens one)"></div>
+      <div class="button-row">
+        <button type="button" id="start-open">Open</button>
+        <button type="button" id="start-copy">Save a copy to a file</button>
+        <button type="button" id="start-delete">Delete project</button>
+        <button type="button" id="start-open-file">Open a project file from this computer</button>
+      </div>
+      <input type="file" id="file-input" accept=".mfweb,.json,.mid,.midi,.mforge" hidden>
+      <p id="storage-line" tabindex="0"></p>
+      <div class="button-row">
+        <button type="button" id="start-help-menu">Help menu</button>
+        <button type="button" id="start-close">Close the workstation</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Screen 3: the project window -->
+  <section id="screen-project" class="screen" hidden>
+    <header class="project-header">
+      <h1 id="project-title">Untitled</h1>
+      <div id="header-state" aria-hidden="true"><span class="state-shape"></span> <span id="header-words">Stopped</span></div>
+    </header>
+
+    <div class="row two">
+      <section class="area" aria-labelledby="h-tracks">
+        <h2 id="h-tracks">Tracks</h2>
+        <div id="tracks-list" aria-labelledby="h-tracks" aria-description="M mutes, S solos, brackets change the volume, N adds a track"></div>
+        <!-- The track row, as Windows 0.9.15: the selected track's Mute, Solo, Volume and Pan, one Tab from the list -->
+        <div id="track-row" class="controls-grid">
+          <div class="check"><input type="checkbox" id="chk-mute"><label for="chk-mute">Mute</label></div>
+          <div class="check"><input type="checkbox" id="chk-solo"><label for="chk-solo">Solo</label></div>
+          <div class="field"><label for="track-volume">Volume</label><input type="range" id="track-volume" min="0" max="100" step="1" value="70"></div>
+          <div class="field"><label for="track-pan">Pan (left -100 to right 100)</label><input type="range" id="track-pan" min="-100" max="100" step="1" value="0"></div>
+        </div>
+      </section>
+      <section class="area" aria-labelledby="h-regions">
+        <h2 id="h-regions">Regions</h2>
+        <div id="regions-list" aria-labelledby="h-regions"></div>
+      </section>
+    </div>
+
+    <section class="area" aria-labelledby="h-keyboard">
+      <h2 id="h-keyboard">Musical keyboard</h2>
+      <div id="musical-keyboard" aria-label="Musical typing keyboard"></div>
+      <div id="keyboard-drawing" aria-hidden="true"></div>
+      <button type="button" id="toggle-keyboard-controls">Hide keyboard controls</button>
+      <div id="keyboard-controls" role="group" aria-labelledby="h-keyboard-controls">
+        <h3 id="h-keyboard-controls" class="visually-hidden">Keyboard controls</h3>
+        <div class="controls-grid">
+          <div class="field"><label for="kc-layout">Layout</label><select id="kc-layout"></select></div>
+          <div class="field"><label for="kc-scale">Scale (for the Scale and Chord strips layouts)</label><select id="kc-scale"></select></div>
+          <div class="field"><label for="kc-octave">Octave</label><select id="kc-octave"></select></div>
+          <div class="field"><label for="kc-velocity">Velocity</label><select id="kc-velocity"></select></div>
+          <div class="check"><input type="checkbox" id="kc-arp"><label for="kc-arp">Arpeggiator</label></div>
+          <div class="field"><label for="kc-arp-pattern">Arpeggiator pattern</label><select id="kc-arp-pattern"></select></div>
+          <div class="field"><label for="kc-arp-speed">Arpeggiator speed</label><select id="kc-arp-speed"></select></div>
+          <div class="field"><label for="kc-arp-range">Arpeggiator octave range</label><select id="kc-arp-range"></select></div>
+          <button type="button" id="kc-strips">Customize chord strips...</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="area" aria-labelledby="h-controls">
+      <h2 id="h-controls">Controls</h2>
+      <div class="groups">
+        <div class="group" role="group" aria-labelledby="h-transport"><h3 id="h-transport">Transport</h3>
+          <div class="buttons">
+            <button type="button" id="resume-sound" hidden>Resume sound</button>
+            <button type="button" data-cmd="goToStart">Go to start</button>
+            <button type="button" data-cmd="rewind">Rewind</button>
+            <button type="button" data-cmd="play">Play</button>
+            <button type="button" data-cmd="stop">Stop</button>
+            <button type="button" data-cmd="record">Record</button>
+            <button type="button" data-cmd="forward">Forward</button>
+            <button type="button" data-cmd="previousSection">Previous section</button>
+            <button type="button" data-cmd="nextSection">Next section</button>
+            <div class="check"><input type="checkbox" id="chk-metronome"><label for="chk-metronome">Metronome</label></div>
+            <div class="check"><input type="checkbox" id="chk-all-sections"><label for="chk-all-sections">All sections</label></div>
+            <button type="button" data-cmd="goToBar">Go to bar</button>
+          </div></div>
+        <div class="group" role="group" aria-labelledby="h-track"><h3 id="h-track">Track</h3>
+          <div class="buttons">
+            <button type="button" data-cmd="newTrack">New track</button>
+            <button type="button" data-cmd="instrument">Instrument</button>
+            <button type="button" data-cmd="trackSettings">Track settings</button>
+            <button type="button" data-cmd="effects">Effects</button>
+            <button type="button" data-cmd="automation">Automation</button>
+            <div class="check"><input type="checkbox" id="chk-write-automation"><label for="chk-write-automation">Write automation</label></div>
+            <button type="button" data-cmd="eventList">Event list</button>
+            <button type="button" data-cmd="moveTrackUp">Move up</button>
+            <button type="button" data-cmd="moveTrackDown">Move down</button>
+            <button type="button" data-cmd="deleteTrack">Delete track</button>
+          </div></div>
+        <div class="group" role="group" aria-labelledby="h-edit"><h3 id="h-edit">Edit</h3>
+          <div class="buttons">
+            <button type="button" data-cmd="undo">Undo</button>
+            <button type="button" data-cmd="redo">Redo</button>
+            <div class="check"><input type="checkbox" id="chk-select"><label for="chk-select">Select</label></div>
+            <button type="button" data-cmd="selectToggle">Select or unselect</button>
+            <button type="button" data-cmd="selectAll">Select all</button>
+            <button type="button" data-cmd="cut">Cut</button>
+            <button type="button" data-cmd="copy">Copy</button>
+            <button type="button" data-cmd="paste">Paste</button>
+            <button type="button" data-cmd="duplicate">Duplicate</button>
+            <button type="button" data-cmd="delete">Delete</button>
+          </div></div>
+        <div class="group" role="group" aria-labelledby="h-region"><h3 id="h-region">Region</h3>
+          <div class="buttons">
+            <button type="button" data-cmd="openRegion">Open region</button>
+            <button type="button" data-cmd="split">Split</button>
+            <button type="button" data-cmd="join">Join</button>
+            <button type="button" data-cmd="regionSettings">Region settings</button>
+            <button type="button" data-cmd="reforge">Reforge</button>
+            <button type="button" data-cmd="newPlayerRegion">New rhythm player region</button>
+          </div></div>
+        <div class="group" role="group" aria-labelledby="h-song"><h3 id="h-song">Song</h3>
+          <div class="buttons">
+            <button type="button" data-cmd="tempoChanges">Tempo changes</button>
+            <button type="button" data-cmd="timeSignatures">Time signature changes</button>
+            <button type="button" data-cmd="keyChanges">Key changes</button>
+            <button type="button" data-cmd="sections">Sections</button>
+            <button type="button" data-cmd="chordTrack">Chord track</button>
+          </div></div>
+        <div class="group" role="group" aria-labelledby="h-menus"><h3 id="h-menus">Menus</h3>
+          <div class="buttons">
+            <button type="button" id="menu-file">File menu</button>
+            <button type="button" id="menu-region">Region menu</button>
+            <button type="button" id="menu-track">Track menu</button>
+            <button type="button" id="menu-transport">Transport menu</button>
+            <button type="button" id="menu-song">Song menu</button>
+            <button type="button" id="menu-keyboard">Keyboard menu</button>
+            <button type="button" id="menu-options">Options menu</button>
+            <button type="button" id="menu-help">Help menu</button>
+          </div></div>
+      </div>
+    </section>
+
+    <section class="area" aria-labelledby="h-status">
+      <h2 id="h-status">Status</h2>
+      <textarea id="status-box" rows="11" readonly aria-labelledby="h-status"></textarea>
+      <p id="status-summary" class="secondary" aria-hidden="false">Ready</p>
+    </section>
+  </section>
+
 </main>
+
+<!-- The two live regions exist from page load, outside every landmark -->
+<div id="live-polite" class="visually-hidden" aria-live="polite"></div>
+<div id="live-assertive" class="visually-hidden" aria-live="assertive"></div>
+
+<script type="module" src="js/app.js"></script>
 </body>
 </html>
