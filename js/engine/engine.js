@@ -9,6 +9,9 @@ import { dirAt } from '../storage.js';
 import { PACKS, packByBank, PACK_RELEASE, PACK_ATTENUATION } from '../packs.js';
 
 const here = new URL('.', import.meta.url);
+// The browser's own microphone processing, by its name in a track's settings and in words (openMic turns all of it
+// off, and says which of it the browser left on all the same).
+const MIC_PROCESSING = [['echoCancellation', 'echo cancelling'], ['noiseSuppression', 'noise suppression'], ['autoGainControl', 'automatic gain']];
 
 export class Engine {
   constructor() {
@@ -244,16 +247,36 @@ export class Engine {
   hasPreset(bank, program) { return this.presets.some((p) => p.bank === bank && p.program === program); }
 
   // ---- The microphone ----------------------------------------------------------
-  async openMic(deviceId, raw = true) {
+  // Every microphone is always asked for raw sound: the browser's echo cancelling, noise suppression and automatic
+  // gain off (Windows 0.9.16; Russell, 2 Dec 2026: "For vocals or any instruments, it cannot use Windows processing
+  // at all... the microphone always uses raw sound"). Until then a built-in microphone was opened with the browser's
+  // processing on, which cut held notes and made pitch correction sound choppy. Nothing turns it back on. A browser
+  // that leaves some of its processing on all the same says so in the track's settings: micProcessing names what is
+  // still on ([] when none is, or when the browser does not say), and the take is recorded anyway ("Record and say
+  // so").
+  async openMic(deviceId) {
     await this.closeMic();
-    const audio = { echoCancellation: !raw, noiseSuppression: !raw, autoGainControl: !raw, channelCount: { ideal: 2 } };
+    const audio = { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: { ideal: 2 } };
     if (deviceId) audio.deviceId = { exact: deviceId };
     this.micStream = await navigator.mediaDevices.getUserMedia({ audio });
-    this.micSource = this.ctx.createMediaStreamSource(this.micStream);
-    this.micSource.connect(this.node);
+    try {
+      this.micSource = this.ctx.createMediaStreamSource(this.micStream);
+      this.micSource.connect(this.node);
+    } catch (e) {
+      // The browser gave the microphone, but cannot bring its sound into the sound engine. Firefox refuses when the
+      // computer's sound runs at another rate than the engine's 48,000 hertz (its bugs 1674892 and 1725336, still
+      // open in December 2026). The microphone is let go again, so the browser does not go on showing it in use,
+      // and whoever asked says why in words (js/messages.js, micRate).
+      for (const t of this.micStream.getTracks()) t.stop();
+      this.micStream = null; this.micSource = null;
+      throw e;
+    }
     this.post({ type: 'mic', open: true });
     const track = this.micStream.getAudioTracks()[0];
-    this.micId = deviceId || ''; this.micRaw = !!raw;
+    this.micId = deviceId || ''; this.micRaw = true;
+    let said = {};
+    try { said = (track && track.getSettings && track.getSettings()) || {}; } catch (e) { said = {}; }
+    this.micProcessing = MIC_PROCESSING.filter(([key]) => said[key] === true).map(([, name]) => name);
     this.micLabel = track ? track.label : '';
     this.micLatency = track && track.getSettings ? (track.getSettings().latency || 0) : 0;
     return this.micLabel;

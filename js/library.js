@@ -37,16 +37,16 @@ const DEFAULT_SETTINGS = {
   // name it had (empty: the computer's default); the timing adjustments in milliseconds; and the microphone's
   // adjustment as it was measured for each output and microphone pair ([[pair, milliseconds]], newest first, at
   // most 20).
-  raw_microphone: true,
+  // (Windows 0.9.16: no raw_microphone or raw_built_in any more. Every microphone is always asked for raw sound,
+  // without the browser's noise suppression; Russell, 2 Dec 2026. Settings that still have them lose them when
+  // they are read: load, below.)
   sound_delay: 'balanced', // 'shortest' | 'balanced' | 'steadiest'
   output_id: '', output_name: '', microphone_id: '', microphone_name: '',
   keyboard_timing_ms: 0, microphone_timing_ms: 0, microphone_offsets: [],
-  // Windows 0.9.15 (Russell, 16 Nov 2026): a computer's built-in microphone starts with the browser's processing on
-  // (raw_built_in), and raw_microphone is for every other microphone (js/micsetup.js); the safety limiter on playback
-  // and exports (js/engine/limiter.js); Musician Forge's own microphone level, remembered for each microphone by its
-  // name ([[name, decibels 0 to 30]], newest first, at most 20; a microphone not listed is at 0); and whether Musician
-  // Forge has said, before a first recording, that it records with the built-in microphone ("tell them once").
-  raw_built_in: false,
+  // Windows 0.9.15 (Russell, 16 Nov 2026): the safety limiter on playback and exports (js/engine/limiter.js);
+  // Musician Forge's own microphone level, remembered for each microphone by its name ([[name, decibels 0 to 30]],
+  // newest first, at most 20; a microphone not listed is at 0); and whether Musician Forge has said, before a first
+  // recording, that it records with the built-in microphone ("tell them once").
   safety_limiter: true,
   microphone_levels: [],
   built_in_microphone_told: false,
@@ -80,6 +80,7 @@ export class Library {
     const s = await readJson(this.root, 'settings.json');
     if (s && typeof s === 'object') this.settings = { ...structuredClone(DEFAULT_SETTINGS), ...s };
     this.settings.microphone_levels = levelPairs(this.settings.microphone_levels); // (a damaged list is cleaned, as on Windows)
+    delete this.settings.raw_microphone; delete this.settings.raw_built_in; // (Windows 0.9.16: every microphone is always raw)
     this.projects = await this.root.getDirectoryHandle('projects', { create: true });
     const idx = await readJson(this.root, 'index.json');
     if (idx && Array.isArray(idx.projects)) this.index = idx; else await this.rebuildIndex();

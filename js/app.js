@@ -27,7 +27,6 @@ import * as HV from './ui/helpviewer.js';
 import { gate as listGate } from './ui/listwindow.js';
 import { FONTS } from './engine/sources.js';
 import { setupPacksPage, markUnusable } from './ui/packspage.js';
-import * as MS from './micsetup.js';
 
 const $ = (id) => document.getElementById(id);
 const IS_FIREFOX = /Firefox/.test(navigator.userAgent);
@@ -304,9 +303,10 @@ class App {
     const m = this.micState, s = this.settings;
     if (m.blocked) return M.statusMicRefused;
     if (!m.allowed) return M.statusMicNotAllowed;
-    // (raw sound as set for this kind of microphone: off at first for a built-in one, as Windows 0.9.15)
+    // (every microphone records raw sound, Windows 0.9.16; when the browser left some of its own processing on for
+    // the microphone last opened, the line says so)
     const name = (s.microphone_id && s.microphone_name) || m.label || '';
-    return M.statusMic(name || "the computer's default microphone", MS.rawFor(s, MS.builtIn(MS.plainName(name))));
+    return M.statusMic(name || "the computer's default microphone", !(this.engine.micProcessing || []).length);
   }
 
   // ---- When the computer struggles (area 1) ------------------------------------------

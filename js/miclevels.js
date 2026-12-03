@@ -42,8 +42,8 @@ export function describeLevel(peak, framesHeard, quiet = null) {
   else text = `Good level: the loudest sound was ${level}.`;
   if (quiet !== null && peak >= 0.03 && peakDb(quiet) < NOISE_GATE_DB) {
     text += ` Between sounds the microphone went almost completely silent (${whole(peakDb(quiet))} dB), so the browser or the computer `
-      + 'seems to be removing background noise, which can also cut held notes. Keep Raw microphone sound on in Audio settings; if it is '
-      + "on already, look for noise suppression or audio enhancements for this microphone in the computer's sound settings and turn them off.";
+      + 'seems to be removing background noise, which can also cut held notes. Musician Forge asks the browser for raw sound, so '
+      + "look for noise suppression or audio enhancements for this microphone in the computer's sound settings and turn them off.";
   }
   return text;
 }

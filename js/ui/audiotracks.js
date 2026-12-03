@@ -14,6 +14,7 @@ import { audioFramesKept, AUDIO_ROOM } from '../audiostore.js';
 import { wavInfo } from '../wav.js';
 import * as MS from '../micsetup.js';
 import * as ML from '../miclevels.js';
+import { rateProblem } from '../messages.js';
 
 const A = S.A, RATE = S.AUDIO_RATE;
 export const GAIN_MIN_DB = -30, GAIN_MAX_DB = 12;
@@ -60,29 +61,28 @@ export async function prepareMicrophone(app, track) {
       app.micState = { allowed: false, blocked: (await app.microphonePermission()) === 'denied' };
       say(app.M.micRefused);
     } else if (name === 'NotFoundError' || name === 'OverconstrainedError') say(app.M.micNeeded);
+    else if (rateProblem(e)) say(app.M.micRate);
     else say(`The microphone could not be opened. ${(e && e.message) || ''}`.trim());
     return false;
   }
   app.engine.post({ type: 'monitor', on: !!track.monitor, channel: app.transport.channelOf(track), gain: 1 });
   app.recordingWatch = { before: audioFramesKept(app.song), frames: 0, warned: false, stopped: false };
   tellBuiltInOnce(app, mic);
+  tellNoRawOnce(app, mic);
   return true;
 }
 
-// Open a microphone with what Windows 0.9.15 decides for it (micsetup.configure_input): raw sound for its kind, and
-// its own level. Before this site may use the microphone its name is not known; once it is open the browser says it,
-// and a built-in microphone is opened again with the browser's processing on. id: the browser's id ('' for the
-// computer's default); raw: the raw sound wanted (null: as the settings have it for its kind); level: the
+// Open a microphone with what Windows decides for it (micsetup.configure_input): raw sound, always (0.9.16: every
+// microphone, built in or not), and its own level (0.9.15). Before this site may use the microphone its name is not
+// known; once it is open the browser says it. id: the browser's id ('' for the computer's default); level: the
 // microphone level in decibels (null: the one remembered for it). Returns what micsetup.microphoneKind gives.
-export async function openChosenMicrophone(app, { id = app.settings.microphone_id || '', raw = null, level = null } = {}) {
+export async function openChosenMicrophone(app, { id = app.settings.microphone_id || '', level = null } = {}) {
   const engine = app.engine;
   let mic = await MS.microphoneKind(engine, app.settings, id);
-  const rawOf = (kind) => (raw === null ? MS.rawFor(app.settings, kind.builtIn) : !!raw);
-  let label = await engine.openMic(id || null, rawOf(mic));
+  const label = await engine.openMic(id || null);
   if (!mic.name && label) {
     const known = { ...mic, name: MS.plainName(label) };
     known.key = MS.key(known.name); known.builtIn = MS.builtIn(known.name);
-    if (rawOf(known) !== rawOf(mic)) label = await engine.openMic(id || null, rawOf(known));
     mic = known;
   }
   app.micState = { allowed: true, label: label || '' };
@@ -99,6 +99,19 @@ function tellBuiltInOnce(app, mic) {
   settings.built_in_microphone_told = true;
   app.library.saveSettings();
   app.announcer.say(app.M.builtInMicrophone, 'news');
+}
+// Every microphone is asked for raw sound (Windows 0.9.16). When the browser leaves some of its own processing on
+// for the one just opened, the take is recorded all the same and Musician Forge says so (Russell, 2 Dec 2026:
+// "Record and say so"): once for each microphone each visit, after whatever is being said (Windows,
+// Session._tell_no_raw_once).
+function tellNoRawOnce(app, mic) {
+  const words = MS.noRawWords(app.engine.micProcessing);
+  if (!words) return;
+  const name = (mic && mic.key) || '';
+  app.noRawSaid = app.noRawSaid || new Set();
+  if (app.noRawSaid.has(name)) return;
+  app.noRawSaid.add(name);
+  app.announcer.say(words, 'news');
 }
 export async function releaseMicrophone(app) {
   app.engine.post({ type: 'monitor', on: false, channel: -1, gain: 1 });
@@ -149,9 +162,17 @@ export async function finishRecording(app, m, chunks) {
   pieces = pieces.filter((p) => { if (used + p.length + p.pad > room) { const fit = room - used - p.pad; if (fit < Tk.MIN_TAKE_SECONDS * RATE) return false; p.length = fit; } used += p.length + p.pad; return true; });
   if (!pieces.length) return nothing('Nothing was recorded', false);
   const saved = [];
-  for (const p of pieces) {
-    const data = channels.map((c) => { const out = new Float32Array(p.pad + p.length); out.set(c.subarray(p.from + skip, p.from + skip + p.length), p.pad); return out; });
-    saved.push([p.start, await app.audio.save(data), passes.whole === null || p.pad + p.length >= passes.whole - 2]);
+  try {
+    for (const p of pieces) {
+      const data = channels.map((c) => { const out = new Float32Array(p.pad + p.length); out.set(c.subarray(p.from + skip, p.from + skip + p.length), p.pad); return out; });
+      saved.push([p.start, await app.audio.save(data), passes.whole === null || p.pad + p.length >= passes.whole - 2]);
+    }
+  } catch (e) {
+    // The browser's storage would not take the take's file (it is full, or the browser will not write there). It is
+    // said in words, always: until Windows 0.9.16 the take was lost with only "Something went wrong".
+    const full = !!e && (e.name === 'QuotaExceededError' || /quota/i.test(String(e.message || e)));
+    app.log.add(`storage: a take could not be kept (${full ? 'the storage is full' : (e && e.name) || 'an error'})`);
+    return nothing(full ? app.M.takeNoRoom : app.M.takeNotKept((e && e.message) || ''), true);
   }
   track = app.song.tracks.find((t) => t.id === m.trackId) || null; // (the song as it is now the files are written)
   if (!track) return nothing('Nothing was recorded', false);

@@ -2,14 +2,16 @@
 // allows. There is no audio driver to choose; the output can be chosen where the browser can send Web Audio to one;
 // the microphone list is filled once this site may use the microphone; Buffer size is Sound delay, which takes
 // effect when the sound is restarted on OK. The microphone test and the recording delay measurement are the Windows
-// ones (js/miclevels.js, js/latency.js). Windows 0.9.15 added what kind of microphone it is, its raw sound for that
-// kind, Musician Forge's own Microphone level with Set the microphone level, and the Safety limiter (js/micsetup.js,
-// js/engine/limiter.js).
+// ones (js/miclevels.js, js/latency.js). Windows 0.9.15 added what kind of microphone it is, Musician Forge's own
+// Microphone level with Set the microphone level, and the Safety limiter (js/micsetup.js, js/engine/limiter.js).
+// Windows 0.9.16 took the Raw microphone sound check box away: every microphone always records raw sound (Russell,
+// 2 Dec 2026), "This microphone" says so, and the microphone test says when the browser left its processing on.
 
 import { openDialog, buttonRow, field, select, slider, numberBox, checkBox, parseNumber, markInvalid, clearInvalid, setUnavailable, wholeNumberIn } from './widgets.js';
 import * as L from '../latency.js';
 import * as ML from '../miclevels.js';
 import * as MS from '../micsetup.js';
+import { M, rateProblem } from '../messages.js';
 import { openChosenMicrophone } from './audiotracks.js';
 
 const RATE = 48000;
@@ -34,6 +36,7 @@ export function microphoneProblem(error) {
   const name = error && error.name;
   if (name === 'NotAllowedError' || name === 'SecurityError') return "Microphone access was refused. Allow the microphone in this site's browser settings, then try again.";
   if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'No microphone could be opened. Plug one in, or choose another one here.';
+  if (rateProblem(error)) return M.micRate;
   return `The microphone could not be opened. ${(error && error.message) || ''}`.trim();
 }
 
@@ -44,9 +47,8 @@ function readOnlyLine(value) { const i = document.createElement('input'); i.type
 // { soundDelayChanged, outputChanged } once OK has saved the settings, or null (Cancel: nothing is changed).
 export async function audioSettingsDialog(app, { measure = false } = {}) {
   const settings = app.settings, engine = app.engine, a = app.announcer;
-  // what the window changes at once (so the test uses it), put back on Cancel: raw sound for both kinds of
-  // microphone, and the microphone levels
-  const before = { raw_microphone: settings.raw_microphone !== false, raw_built_in: !!settings.raw_built_in, levels: (settings.microphone_levels || []).map(([name, db]) => [name, db]) };
+  // what the window changes at once (so the test uses it), put back on Cancel: the microphone levels
+  const before = { levels: (settings.microphone_levels || []).map(([name, db]) => [name, db]) };
   let devices = await engine.devices();
   // the microphone the window opens on, and what kind it is (the name decides: js/micsetup.js)
   let kind = await MS.microphoneKind(engine, settings, devices.microphones.some((d) => d.id === settings.microphone_id) ? settings.microphone_id : '');
@@ -63,10 +65,9 @@ export async function audioSettingsDialog(app, { measure = false } = {}) {
     const showWrap = document.createElement('div'); showWrap.className = 'field'; showWrap.appendChild(showButton);
     body.appendChild(showWrap);
     const microphone = field(body, 'Microphone (for audio tracks)', select([['', DEFAULT_NAME]], ''));
-    // what kind of microphone it is, in words; its raw sound; its own level; and a button that sets the level while
-    // you sing (Windows 0.9.15)
-    const micKind = field(body, 'This microphone', readOnlyText(MS.kindWords(kind.builtIn), 3));
-    const raw = checkBox(body, "Raw microphone sound for this microphone: the browser's echo cancelling, noise suppression and automatic gain off (best for instruments)", MS.rawFor(settings, kind.builtIn));
+    // what kind of microphone it is, in words (and that it records raw sound, as every microphone does: Windows
+    // 0.9.16); its own level; and a button that sets the level while you sing (Windows 0.9.15)
+    const micKind = field(body, 'This microphone', readOnlyText(MS.kindWords(kind.builtIn), 4));
     const [lowLevel, highLevel] = MS.MICROPHONE_LEVEL_RANGE;
     const level = field(body, `Microphone level in dB (0 is as the browser sends it, up to ${highLevel} louder)`, slider(lowLevel, highLevel, MS.savedLevel(settings, kind.key) || 0, (v) => `${v} dB`));
     const levelButton = buttonRow(body, [{ label: `Set the microphone level (sing for ${MS.LEVEL_TEST_SECONDS} seconds)`, run: () => runLevel() }])[0];
@@ -118,12 +119,12 @@ export async function audioSettingsDialog(app, { measure = false } = {}) {
       if (db || MS.savedLevel(settings, kind.key) !== null) MS.rememberLevel(settings, kind.key, db);
     };
     level.addEventListener('input', levelChanged);
-    // Another microphone: say what kind it is, and show its raw sound and its level (Windows 0.9.15). The browser
+    // Another microphone: say what kind it is, and show its level (Windows 0.9.15). The browser
     // says a microphone's name only once this site may use it: a level set before then, for the microphone whose
     // name was not known, goes with it to its name.
     let kindAsked = 0, kindPending = null;
     function microphoneChanged() {
-      // (OK waits for this, so a microphone chosen just before OK gets its own raw sound and level)
+      // (OK waits for this, so a microphone chosen just before OK gets its own level)
       const pending = lookUpKind();
       kindPending = pending;
       pending.finally(() => { if (kindPending === pending) kindPending = null; });
@@ -138,8 +139,6 @@ export async function audioSettingsDialog(app, { measure = false } = {}) {
         if (carried || MS.savedLevel(settings, kind.key) !== null) MS.rememberLevel(settings, found.key, carried);
       }
       kind = found;
-      const rawNow = MS.rawFor(settings, kind.builtIn);
-      if (raw.checked !== rawNow) raw.checked = rawNow;
       const words = MS.kindWords(kind.builtIn);
       if (micKind.value !== words) micKind.value = words;
       const db = MS.savedLevel(settings, kind.key) || 0;
@@ -180,23 +179,15 @@ export async function audioSettingsDialog(app, { measure = false } = {}) {
       a.say(`${devices.outputs.length && canChoose ? `${devices.outputs.length} output${devices.outputs.length === 1 ? '' : 's'} and ` : ''}${devices.microphones.length} microphone${devices.microphones.length === 1 ? '' : 's'} listed`, 'reply');
       (canChoose ? output : microphone).focus();
     });
-    // The Raw microphone sound check box takes effect at once (so the test and the measurement use it), for the kind
-    // of microphone chosen; Cancel puts it back.
-    raw.addEventListener('change', () => {
-      MS.setRawFor(settings, kind.builtIn, raw.checked);
-      measureResult.value = `Raw microphone sound is ${raw.checked ? 'on' : 'off'}. Test the microphone, and measure the recording delay again: the browser's processing takes time of its own.`;
-    });
-
     // (a microphone the browser would not open: the Status box says whether this site is refused it)
     const refused = async (e) => { if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) app.micState = { allowed: false, blocked: (await app.microphonePermission()) === 'denied' }; };
 
     // ---- The microphone test: listens for 3 seconds, then says how loud it was ------------------------------
     let working = false;
-    // The chosen microphone, opened as it will record: its raw sound and its level as the window has them (levelDb:
-    // another level, 0 for Set the microphone level). A microphone whose name was not known opens with what its kind
-    // decides, once the browser says its name.
+    // The chosen microphone, opened as it will record: raw sound, and its level as the window has it (levelDb:
+    // another level, 0 for Set the microphone level).
     const openMicrophone = async (levelDb = Number(level.value)) => {
-      const mic = await openChosenMicrophone(app, { id: chosenMicrophone(), raw: kind.name ? raw.checked : null, level: levelDb });
+      const mic = await openChosenMicrophone(app, { id: chosenMicrophone(), level: levelDb });
       if (!devices.named) { devices = await engine.devices(); const o = chosenOutput(), m = chosenMicrophone(); fill(o, m); }
       else if (!kind.name && mic.name) await microphoneChanged();
       return mic;
@@ -215,7 +206,10 @@ export async function audioSettingsDialog(app, { measure = false } = {}) {
       const heard = await engine.testMic(3);
       const live = engine.micLive;
       await engine.closeMic();
-      const message = ML.describeLevel(heard.peak, live ? heard.frames : 0, ML.quietLevel(heard.levels));
+      let message = ML.describeLevel(heard.peak, live ? heard.frames : 0, ML.quietLevel(heard.levels));
+      // (Windows 0.9.16) it was asked for raw sound, and the browser left some of its own processing on
+      const noRaw = live && heard.frames > 0 ? MS.noRawWords(engine.micProcessing) : '';
+      if (noRaw) message += ` ${noRaw}`;
       if (!document.contains(testResult)) { working = false; return; } // the window closed while the test was listening
       testResult.value = message;
       setUnavailable(testButton, '');
@@ -293,7 +287,6 @@ export async function audioSettingsDialog(app, { measure = false } = {}) {
       if (canChoose) { settings.output_id = output.value; settings.output_name = nameOf(devices.outputs, output.value); }
       settings.microphone_id = microphone.value; settings.microphone_name = nameOf(devices.microphones, microphone.value);
       settings.sound_delay = delay.value;
-      MS.setRawFor(settings, kind.builtIn, raw.checked);
       settings.safety_limiter = limiterCheck.checked;
       const db = Number(level.value);
       if (db || MS.savedLevel(settings, kind.key) !== null) MS.rememberLevel(settings, kind.key, db); // (a level never set stays unset)
@@ -315,7 +308,6 @@ export async function audioSettingsDialog(app, { measure = false } = {}) {
   // microphone of a take being recorded)
   if (app.transport.state !== 'recording' && app.transport.state !== 'count-in') { engine.cancelMicTest(); engine.post({ type: 'probeCancel' }); await engine.closeMic(); }
   if (result === null) {
-    settings.raw_microphone = before.raw_microphone; settings.raw_built_in = before.raw_built_in;
     settings.microphone_levels = before.levels;
     return null;
   }

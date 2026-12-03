@@ -12,6 +12,15 @@
 // 3. The first time someone records with a built-in microphone whose level was never set, Musician Forge says so
 //    once, and where the level is set; then it records as normal.
 //
+// Windows 0.9.16 (Russell, 2 Dec 2026): point 2 is taken back. "For vocals or any instruments, it cannot use Windows
+// processing at all... the microphone always uses raw sound." With the browser's processing on, a built-in
+// microphone's held notes were cut by its noise suppression, and pitch correction sounded choppy on what was left.
+// Every microphone, built in or not, is now always asked for raw sound (js/engine/engine.js, openMic); the Raw
+// microphone sound check box and the settings raw_built_in and raw_microphone are gone (settings that still have
+// them are read as before and they are ignored). The level above is what makes a quiet built-in microphone loud
+// enough. When the browser leaves some of its processing on all the same, Musician Forge still records and says so,
+// once for each microphone each visit: noRawWords below (his answer: "Record and say so").
+//
 // A browser cannot read the computer's own description of a microphone (Windows reads whether it is a microphone
 // array, and how it is connected), so here a built-in microphone is guessed from its name alone, with Windows' own
 // words (winmic.built_in with neither known). The level is remembered for each microphone by its name
@@ -98,12 +107,16 @@ export function levelPairs(items) {
   return pairs;
 }
 
-// Whether to ask the browser for raw sound (its processing off) from this kind of microphone.
-export function rawFor(settings, isBuiltIn) {
-  if (isBuiltIn) return !!(settings.raw_built_in ?? false);
-  return !!(settings.raw_microphone ?? true);
+// What to say when the microphone that was just opened records without raw sound (Windows 0.9.16,
+// micsetup.no_raw_words), or '' when the browser turned all of its own processing off. processing: the names of
+// what the browser says it left on (the sound engine's micProcessing: 'echo cancelling', 'noise suppression',
+// 'automatic gain').
+export function noRawWords(processing) {
+  const left = Array.isArray(processing) ? processing.filter((name) => typeof name === 'string' && name) : [];
+  if (!left.length) return '';
+  const names = left.length === 1 ? left[0] : `${left.slice(0, -1).join(', ')} and ${left[left.length - 1]}`;
+  return `This browser did not turn off its own ${names} for this microphone, so its sound is still processed, and held notes can be cut. Another microphone, or another browser, may give raw sound.`;
 }
-export function setRawFor(settings, isBuiltIn, raw) { settings[isBuiltIn ? 'raw_built_in' : 'raw_microphone'] = !!raw; }
 
 // The level (decibels, within MICROPHONE_LEVEL_RANGE) that puts singing whose loudest moment was `loudest` (0 to 1,
 // heard with the level at 0) at TARGET_DB; null when nothing was heard.
@@ -133,8 +146,8 @@ export function levelWords(loudest, db) {
 // What Audio settings says of the chosen microphone ("This microphone"). A browser cannot be sure which is the
 // computer's own, so a built-in one is "probably" built in.
 export function kindWords(isBuiltIn) {
-  if (isBuiltIn) return "Probably the computer's built-in microphone. The browser's processing is on for it unless Raw microphone sound is checked: that makes a built-in microphone louder and clearer for singing.";
-  return "A microphone of its own (not built into the computer). Raw microphone sound keeps held notes and instruments from being cut by the browser's noise suppression.";
+  if (isBuiltIn) return "Probably the computer's built-in microphone. It records raw sound, without the browser's noise suppression, so held notes are not cut. Raw sound can be quiet: Set the microphone level makes it louder.";
+  return "A microphone of its own (not built into the computer). It records raw sound, without the browser's noise suppression, so held notes and instruments are not cut.";
 }
 
 // Python's round() and "{:.0f}": halves go to the even number, and a negative number that rounds to nothing is "-0".

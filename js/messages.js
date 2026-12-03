@@ -5,6 +5,13 @@
 
 import { PACK_WORDS } from './packs.js';
 
+// Whether an error from opening the microphone is the browser saying it cannot bring a microphone into a sound
+// engine that runs at another rate (Firefox: "Connecting AudioNodes from AudioContexts with different sample-rate is
+// currently not supported").
+export function rateProblem(error) {
+  return !!error && (error.name === 'NotSupportedError' || /sample.?rate/i.test(String(error.message || '')));
+}
+
 export const M = {
   // Screens
   siteTitle: 'Musician Forge Web Edition',
@@ -109,6 +116,10 @@ export const M = {
   deletedProject: (name) => `Deleted ${name}`,
   readBackMismatch: (name) => `${name} was not saved: reading it back did not give the same project. Your changes are still open. Try again, or use Save a copy to a file.`,
   storageFull: (name) => `There is not enough space in this browser to save ${name}. Delete projects you no longer need, or save a copy to a file and delete it here.`,
+  // A take whose file the browser's storage would not take (Windows 0.9.16 says the same of a full disk): until
+  // then the take was lost with only "Something went wrong".
+  takeNoRoom: 'The recording could not be kept, so this take is lost: there is not enough space in this browser. Delete projects you no longer need, or save a copy to a file and delete it here, then record again.',
+  takeNotKept: (reason) => `The recording could not be kept, so this take is lost: the browser would not write its file${reason ? ` (${reason})` : ''}. Record again; if it happens again, reload the page.`,
   damagedOfferBackup: (name) => `${name} could not be opened: the song file is damaged. A backup of the previous save exists. Open the backup instead?`,
   damagedNoBackup: (name) => `${name} could not be opened: the song file is damaged, and there is no backup.`,
   firefoxPersist: 'Firefox will now ask whether this site may keep your projects. Choose Allow, so they are not cleared when the computer is low on space.',
@@ -147,13 +158,16 @@ export const M = {
   statusAudioPlaceholder: 'Audio: the instrument sounds are not loaded. Options, Download the instrument sounds fetches them.',
   statusAudio: (delayMs, output = '') => `Audio: ${output || "the computer's default output"}, sound delay ${delayMs} millisecond${delayMs === 1 ? '' : 's'}.`,
   statusMicNotAllowed: 'Microphone: not allowed yet',
-  statusMic: (name, raw) => `Microphone: ${name}, raw sound ${raw ? 'on' : 'off'}`,
+  statusMic: (name, raw = true) => `Microphone: ${name}, ${raw ? 'raw sound' : 'raw sound not available in this browser'}`,
   statusMicRefused: "Microphone: access refused in this site's browser settings",
 
   // The microphone (area 3) and the sound (area 1)
   micWillAsk: 'The browser will ask to use the microphone.',
   micRefused: "Microphone access was refused. Allow the microphone in this site's browser settings, then press Record again.",
   micNeeded: 'Recording sound needs a microphone. Choose one in Options, Audio settings.',
+  // A browser that gives the microphone but cannot bring its sound to the sound engine: Firefox, when the computer's
+  // sound runs at another rate than Musician Forge's 48,000 hertz (rateProblem above tells it by the browser's error).
+  micRate: "This browser cannot record here yet: the computer's sound runs at another rate than Musician Forge's 48,000 hertz, and Firefox cannot bring a microphone across. Set the computer's sound output to 48,000 hertz in its sound settings, then load this page again; or use Chrome or Edge.",
   // said once, before the first recording with a built-in microphone whose level was never set (Windows 0.9.15,
   // Session.BUILT_IN_WORDS; js/micsetup.js)
   builtInMicrophone: "Recording with the computer's built-in microphone. If it sounds quiet, Options, Audio settings, Set the microphone level sets it while you sing.",

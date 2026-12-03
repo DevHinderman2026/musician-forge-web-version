@@ -22,6 +22,19 @@
 // `count` samples from sample `from` on into dest, silence outside the recording; channel -1 is the mean of the
 // channels (what the pitch is found in).
 //
+// Not choppy (Windows 0.9.16; Russell, 2 Dec 2026: "the pitch correction sounds a bit choppy"). Three things chopped a
+// corrected note up, whatever the microphone:
+// - the note was chosen afresh for every reading, 188 times a second. A singer a third of a semitone sharp of B in C
+//   major, with an ordinary vibrato, crosses the halfway point to C several times a second, and the correction
+//   pulled to B, then C, then B. Now a note is chosen from the steady pitch around each moment (targetNotes), and
+//   kept until the singer has clearly moved to another: the vibrato is still heard, on one note;
+// - one missed reading inside a note sent the note back to where it was sung, to glide to the note again. A gap of
+//   up to 21 ms inside a note is now read across (bridgeGaps);
+// - after every consonant the correction started again from nothing, so with a slow Speed each syllable slid into
+//   tune. After a short gap (up to 117 ms) it now carries on from where it was, though never further than the new
+//   syllable needs, and never the other way (corrections).
+// Where none of this happens, every frame is moved exactly as before.
+//
 // No part of this file touches the page: it runs in a worker (js/pitchworker.js), in the export worker and in Node.
 
 export const HOP = 256; // pitch is measured every 256 samples (5.3 ms at 48 kHz)
@@ -36,6 +49,12 @@ const MOVED = 0.01; // semitones: a correction smaller than this leaves the reco
 const CROSSFADE = 0.010; // seconds of crossfade where processing starts and stops
 const OCTAVE_WINDOW = 7; // frames on each side that a pitch reading is checked against
 const TAPER = 0.2; // the crossfade between slices, as a share of a cycle
+export const BRIDGE_FRAMES = 4; // a gap in the pitch readings this short (21 ms), inside a note, is read across
+const BRIDGE_SEMITONES = 1.0; // ... when the pitch after the gap is within this of the pitch before it
+export const HOLD_FRAMES = 22; // after a gap this short (117 ms: a consonant) the correction carries on; longer, it starts afresh
+export const NOTE_WINDOW = 16; // frames each side that the steady pitch is taken over (33 frames, 176 ms: a turn of a vibrato)
+export const NOTE_STICK = 0.2; // semitones nearer another note the steady pitch must be before the note changes
+export const NOTE_FAR = 0.9; // a quick note this much nearer its own note than the held one is pulled to its own
 const BLOCK = 16384; // how much of the result is finished at a time
 
 // Python's round(): a half goes to the even whole number.
@@ -228,6 +247,29 @@ export function repairOctaves(raw) {
   return pitches;
 }
 
+// Short gaps in the pitch readings, inside a note, read across (Windows 0.9.16, bridge_gaps): up to BRIDGE_FRAMES
+// frames with no clear pitch, between two readings within BRIDGE_SEMITONES of each other, get the pitches in between
+// (a straight line in semitones). One missed reading inside a note no longer cuts the note in two: until now the
+// correction let go there and started again, and the note was heard dropping back to where it was sung.
+export function bridgeGaps(repaired) {
+  const pitches = Float64Array.from(repaired), count = pitches.length;
+  let i = 0;
+  while (i < count) {
+    if (pitches[i] > 0) { i++; continue; }
+    let j = i;
+    while (j < count && pitches[j] <= 0) j++;
+    if (i > 0 && j < count && j - i <= BRIDGE_FRAMES) {
+      const before = pitches[i - 1], after = pitches[j];
+      const step = Math.log2(after / before);
+      if (Math.abs(12.0 * step) <= BRIDGE_SEMITONES) {
+        for (let k = i; k < j; k++) pitches[k] = before * Math.pow(2.0, step * (k - i + 1) / (j - i + 1));
+      }
+    }
+    i = j;
+  }
+  return pitches;
+}
+
 // ---- Step 2: where each frame should go -----------------------------------------------------------------------------
 // How much of a deviation (semitones) to correct: none under 8 cents, all of it from 16 cents.
 export function deadZone(deviation) {
@@ -255,18 +297,74 @@ export function nearestAllowed(midi, mask) {
   return best;
 }
 
+// The note (a whole MIDI number) each frame with a clear pitch is pulled to (Windows 0.9.16, target_notes); 0 where
+// there is none. midi: each frame's pitch as a MIDI number; pitches: its pitch in hertz (0: no clear pitch).
+//
+// Until now each frame went to the note nearest its own pitch. A voice between two allowed notes, with an ordinary
+// vibrato, crosses the halfway point several times a second, and the correction changed its mind each time. Now:
+// - the note is chosen from the steady pitch: the middle one of the readings NOTE_WINDOW frames each side, within
+//   the same stretch of sound (a turn of a vibrato evens out; a step to another note is seen where it happens). At
+//   the start and the end of a stretch the readings are its first or last ones, as many, so a note is judged by
+//   where it settles, not by the scoop into it;
+// - a note once chosen is kept until the steady pitch is nearer another note by NOTE_STICK, so a voice sitting on the
+//   halfway point stays on one note. It is kept across a short gap too (HOLD_FRAMES: a consonant);
+// - a quick note the steady pitch does not see (an ornament shorter than half the window) still goes to its own note
+//   when it is clearly that note: nearer it than the held one by NOTE_FAR.
+export function targetNotes(midi, pitches, allowedAt) {
+  const count = pitches.length, notes = new Int32Array(count);
+  const whole = 2 * NOTE_WINDOW + 1, around = new Float64Array(whole);
+  const allows = (mask, note) => (mask & (1 << (((note % 12) + 12) % 12))) !== 0;
+  let held = null, gap = HOLD_FRAMES + 1; // (gap: frames since the last one with a pitch)
+  let i = 0;
+  while (i < count) {
+    if (pitches[i] <= 0) { gap++; i++; continue; }
+    let j = i;
+    while (j < count && pitches[j] > 0) j++;
+    if (gap > HOLD_FRAMES) held = null; // after a real silence the note is chosen afresh
+    for (let k = i; k < j; k++) {
+      const first = Math.max(i, Math.min(k - NOTE_WINDOW, j - whole)), n = Math.min(j, first + whole) - first;
+      const sorted = around.subarray(0, n);
+      for (let w = 0; w < n; w++) sorted[w] = midi[first + w];
+      sorted.sort();
+      const half = n >> 1, steady = n % 2 ? sorted[half] : 0.5 * (sorted[half - 1] + sorted[half]);
+      const mask = allowedAt(k * HOP);
+      const near = nearestAllowed(steady, mask);
+      if (held === null || !allows(mask, held)) held = near;
+      else if (near !== held && Math.abs(steady - near) + NOTE_STICK < Math.abs(steady - held)) held = near;
+      const own = nearestAllowed(midi[k], mask);
+      notes[k] = own !== held && Math.abs(midi[k] - own) + NOTE_FAR < Math.abs(midi[k] - held) ? own : held;
+    }
+    gap = 0;
+    i = j;
+  }
+  return notes;
+}
+
 // How many semitones to move each frame. allowedAt(sample) gives the allowed pitch classes (classesMask).
+//
+// Each frame is pulled to its note (targetNotes), gliding there at the chosen speed. After a short gap (a consonant:
+// up to HOLD_FRAMES frames without a pitch) the glide carries on from where it was (Windows 0.9.16), but never
+// further than the new sound needs and never the other way; until now every syllable started again from the pitch as
+// sung. After a longer silence it starts from the pitch as sung, as before.
 export function corrections(pitches, rate, speedMs, strength, allowedAt) {
   const count = pitches.length, result = new Float64Array(count);
   const alpha = speedMs <= 0 ? 0.0 : Math.exp(-HOP / (speedMs / 1000.0 * rate));
-  let current = 0.0, voicedBefore = false;
+  const midi = new Float64Array(count);
+  for (let i = 0; i < count; i++) if (pitches[i] > 0) midi[i] = 69.0 + 12.0 * Math.log2(pitches[i] / 440.0);
+  const notes = targetNotes(midi, pitches, allowedAt);
+  let current = 0.0, gap = HOLD_FRAMES + 1; // (gap: frames since the last one with a pitch)
   for (let i = 0; i < count; i++) {
-    if (pitches[i] <= 0) { current = voicedBefore ? current * 0.5 : 0.0; voicedBefore = false; continue; }
-    const midi = 69.0 + 12.0 * Math.log2(pitches[i] / 440.0);
-    const target = deadZone(nearestAllowed(midi, allowedAt(i * HOP)) - midi);
-    if (!voicedBefore) current = alpha === 0.0 ? target : target * (1.0 - alpha) + 0.0 * alpha;
-    else current = alpha * current + (1.0 - alpha) * target;
-    voicedBefore = true;
+    if (pitches[i] <= 0) { gap++; continue; }
+    const target = deadZone(notes[i] - midi[i]);
+    if (gap) { // the first frame after a gap
+      let start = 0.0;
+      if (gap <= HOLD_FRAMES) {
+        if (current > 0.0 && target > 0.0) start = Math.min(current, target);
+        else if (current < 0.0 && target < 0.0) start = Math.max(current, target);
+      }
+      current = alpha * start + (1.0 - alpha) * target;
+    } else current = alpha * current + (1.0 - alpha) * target;
+    gap = 0;
     result[i] = current * strength;
   }
   return result;
@@ -428,13 +526,13 @@ function rampOf(taper) {
 
 // ---- The whole of it ------------------------------------------------------------------------------------------------
 // What does not depend on the effect's settings or the song's key: found once for a recording.
-//   { raw: the pitch of each frame as first read, pitches: with octave mistakes put right,
-//     voiced: frames with a clear pitch, total: all frames, marks: found when first needed }
+//   { raw: the pitch of each frame as first read, pitches: with octave mistakes put right and short gaps inside a
+//     note read across, voiced: frames with a clear pitch, total: all frames, marks: found when first needed }
 export function analyse(source, rate) {
   const raw = detectPitch(source, rate);
   let voiced = 0;
   for (let i = 0; i < raw.length; i++) if (raw[i] !== 0) voiced++;
-  return { rate, raw, pitches: repairOctaves(raw), voiced, total: raw.length, marks: null };
+  return { rate, raw, pitches: bridgeGaps(repairOctaves(raw)), voiced, total: raw.length, marks: null };
 }
 
 // (frames with a clear pitch, all frames): to tell whether correction can do anything.
